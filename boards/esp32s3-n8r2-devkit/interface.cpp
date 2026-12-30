@@ -20,13 +20,15 @@
 // Buttons are NOT on GPIO 39-42. Those four are the S3's JTAG pads
 // (MTCK/MTDO/MTDI/MTMS): MTDO is driven by the on-chip TAP, and MTDI/MTMS are
 // pulled up inside it, so a button to GND on 40/41/42 never reads LOW even
-// though pinMode(INPUT_PULLUP) succeeds. They stay unused here.
+// though pinMode(INPUT_PULLUP) succeeds. They stay unused here. The three
+// buttons that used to sit there now use 21 / 47 / 48: three adjacent pins on
+// the right-hand header, all plain GPIOs.
 
 #define BTN_PREV 38
 #define BTN_NEXT 39
-#define BTN_UP 4
-#define BTN_DOWN 21
-#define BTN_SEL 47
+#define BTN_UP 21
+#define BTN_DOWN 47
+#define BTN_SEL 48
 #define BTN_ACT LOW
 
 static DeviceButtons buttonsCfg() { return DeviceButtons{BTN_PREV, BTN_NEXT, BTN_UP, BTN_DOWN, BTN_SEL}; }
