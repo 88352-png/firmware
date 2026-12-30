@@ -112,6 +112,8 @@ jobs:
   compile_selected:
     name: Build ${{ github.event.inputs.environment }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       SELECTED_ENV: ${{ github.event.inputs.environment }}
 
@@ -205,3 +207,24 @@ jobs:
           echo "Git Hash: $(git describe --always --dirty)"
           echo "Built files:"
           ls -la Bruce-*.* 2>/dev/null || echo "No Bruce files found"
+
+      - name: Print checksums
+        run: |
+          ls -l Bruce-*.bin
+          md5sum Bruce-*.bin
+          stat -c '%s bytes  %n' Bruce-*.bin
+
+      - name: Publish release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          BIN=$(ls Bruce-*.bin | head -1)
+          echo "Asset: $BIN"
+          TAG="build-${{ env.SELECTED_ENV }}-${{ github.run_number }}"
+          gh release create "$TAG" "$BIN" \
+            --repo "${{ github.repository }}" \
+            --title "Bruce ${{ env.SELECTED_ENV }} build ${{ github.run_number }}" \
+            --notes "Environment: ${{ env.SELECTED_ENV }}. Branch: ${{ github.event.inputs.target_branch }}. Commit: $(git rev-parse --short HEAD)."
+          echo "RELEASE_URL=https://github.com/${{ github.repository }}/releases/tag/$TAG"
+          echo "ASSET_URL=https://github.com/${{ github.repository }}/releases/download/$TAG/$BIN"
