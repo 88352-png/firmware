@@ -1,4 +1,5 @@
 #include "core/powerSave.h"
+#include "driver/gpio.h"
 #include "hal/bright/bright.h"
 #include "hal/device.h"
 #include "hal/inputs/buttons.h"
@@ -15,12 +16,17 @@
 //   NRF24  cs 15, ce 16
 //   CC1101 cs 17, gdo0 18, gdo2 8
 // PN532 is on I2C (sda 1, scl 2) so it does not compete for the bus.
+//
+// Buttons are NOT on GPIO 39-42. Those four are the S3's JTAG pads
+// (MTCK/MTDO/MTDI/MTMS): MTDO is driven by the on-chip TAP, and MTDI/MTMS are
+// pulled up inside it, so a button to GND on 40/41/42 never reads LOW even
+// though pinMode(INPUT_PULLUP) succeeds. They stay unused here.
 
 #define BTN_PREV 38
 #define BTN_NEXT 39
-#define BTN_UP 40
-#define BTN_DOWN 41
-#define BTN_SEL 42
+#define BTN_UP 4
+#define BTN_DOWN 21
+#define BTN_SEL 47
 #define BTN_ACT LOW
 
 static DeviceButtons buttonsCfg() { return DeviceButtons{BTN_PREV, BTN_NEXT, BTN_UP, BTN_DOWN, BTN_SEL}; }
@@ -46,17 +52,24 @@ void _setup_gpio() {
     // No SD card on this build: park the bus so nothing tries to mount one
     bruceConfigPins.SDCARD_bus = {GPIO_NUM_NC, GPIO_NUM_NC, GPIO_NUM_NC, GPIO_NUM_NC};
 
-    // One-pin IR / RF defaults (remappable in Config > Set Device pins)
-    bruceConfigPins.irTx = 47;
-    bruceConfigPins.irRx = 48;
-    bruceConfigPins.rfTx = 21;
-    bruceConfigPins.rfRx = 4;
+    // No one-pin IR or RF hardware on this build (CC1101 handles RF over SPI).
+    // Leaving these at -1 keeps the spare GPIOs free for the buttons above.
+    bruceConfigPins.irTx = -1;
+    bruceConfigPins.irRx = -1;
+    bruceConfigPins.rfTx = -1;
+    bruceConfigPins.rfRx = -1;
     bruceConfigPins.rotation = 1;
 
     // Radios: CC1101 on the shared SPI bus, PN532 over I2C
     bruceConfigPins.rfModule = CC1101_SPI_MODULE;
     bruceConfigPins.rfidModule = PN532_I2C_MODULE;
 
+    // Detach every button pad from whatever peripheral function it may still
+    // hold, then set it up as a plain pulled-up input.
+    const int8_t btnPins[5] = {BTN_PREV, BTN_NEXT, BTN_UP, BTN_DOWN, BTN_SEL};
+    for (uint8_t i = 0; i < 5; i++) {
+        if (btnPins[i] >= 0) gpio_reset_pin((gpio_num_t)btnPins[i]);
+    }
     hal_buttons_init(buttonsCfg(), 5);
 
     pinMode(bruceConfigPins.NRF24_bus.cs, OUTPUT);
