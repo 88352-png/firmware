@@ -81,6 +81,21 @@ void _setup_gpio() {
 }
 
 void _post_setup_gpio() {
+    // /brucePins.conf is loaded after _setup_gpio() (main.cpp: setup_gpio() then
+    // begin_storage()), so the -1 defaults above only hold on a blank device. A
+    // config written by an earlier build of this board (build 5 kept IR TX 47 /
+    // IR RX 48 / RF TX 21 / RF RX 4) - or by another board's build - puts IR/RF
+    // back onto 21/47/48, which are the Up/Down/Sel buttons here. Any IR or RF
+    // screen then does setup_ir_pin(irTx, OUTPUT) / pinMode(rfTx, OUTPUT) and the
+    // button on that pad stops reading LOW until the next reboot. Re-assert the
+    // board wiring here, after the config is loaded and before the input task
+    // starts, so no stored value can take the button pads. This board has no
+    // one-pin IR or RF hardware (CC1101 does RF over SPI).
+    bruceConfigPins.irTx = -1;
+    bruceConfigPins.irRx = -1;
+    bruceConfigPins.rfTx = -1;
+    bruceConfigPins.rfRx = -1;
+
     // Backlight PWM has to come after TFT init
     hal_bright_attach(TFT_BL);
     hal_bright_set(TFT_BL, 100);
