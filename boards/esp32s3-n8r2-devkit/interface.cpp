@@ -4,6 +4,7 @@
 #include "hal/device.h"
 #include "hal/inputs/buttons.h"
 #include <interface.h>
+#include "modules/NRF24/nrf_common.h" // NRFradio, nrf_start (diagnostic build only)
 
 // Generic ESP32-S3 dev board (N8R2) + ST7789 172x320 + NRF24 + PN532 (I2C) + CC1101.
 //
@@ -103,7 +104,50 @@ void _post_setup_gpio() {
 
 void _setBrightness(uint8_t brightval) { hal_bright_set(TFT_BL, brightval); }
 
-void InputHandler(void) { hal_buttons_poll_5(buttonsCfg()); }
+extern SPIClass *NRFSPI; // defined in src/modules/NRF24/nrf_common.cpp
+
+// DIAGNOSTIC BUILD ONLY. Prints, once a second from boot, whether the NRF24
+// answers and what it reads back, the pins the driver is actually using, and
+// which SPI instance it landed on. Remove this function and the include above
+// to go back to the normal build; nothing else depends on it.
+static void nrfDiagProbe() {
+    bool began = nrf_start(NRF_MODE_SPI);
+    uint8_t cfg = 0xFF, st = 0xFF, aw = 0xFF;
+    bool chip = false;
+    if (began) {
+        cfg = NRFradio.read_register(0x00); // CONFIG, reset value 0x08
+        st = NRFradio.read_register(0x07);  // STATUS
+        aw = NRFradio.read_register(0x03);  // SETUP_AW, reset value 0x03
+        chip = NRFradio.isChipConnected();
+    }
+    const char *bus = (NRFSPI == nullptr) ? "none"
+                      : (NRFSPI == &AUX_SPI) ? "AUX_SPI"
+                      : (NRFSPI == &sdcardSPI) ? "sdcardSPI"
+                                               : "other";
+    Serial.printf(
+        "NRF24 sck=%d miso=%d mosi=%d csn=%d ce=%d | bus=%s | begin=%d chip=%d CONFIG=0x%02X STATUS=0x%02X AW=0x%02X\n",
+        (int)bruceConfigPins.NRF24_bus.sck,
+        (int)bruceConfigPins.NRF24_bus.miso,
+        (int)bruceConfigPins.NRF24_bus.mosi,
+        (int)bruceConfigPins.NRF24_bus.cs,
+        (int)bruceConfigPins.NRF24_bus.io0,
+        bus,
+        (int)began,
+        (int)chip,
+        cfg,
+        st,
+        aw
+    );
+}
+
+void InputHandler(void) {
+    static unsigned long diagLast = 0;
+    if (millis() - diagLast >= 1000) {
+        diagLast = millis();
+        nrfDiagProbe();
+    }
+    hal_buttons_poll_5(buttonsCfg());
+}
 
 void powerOff() {}
 
