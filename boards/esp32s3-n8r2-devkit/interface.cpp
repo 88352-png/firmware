@@ -4,6 +4,7 @@
 #include "hal/device.h"
 #include "hal/inputs/buttons.h"
 #include <interface.h>
+#include <SPI.h>
 #include "modules/NRF24/nrf_common.h" // NRFradio, nrf_start (diagnostic build only)
 
 // Generic ESP32-S3 dev board (N8R2) + ST7789 172x320 + NRF24 + PN532 (I2C) + CC1101.
@@ -106,32 +107,44 @@ void _setBrightness(uint8_t brightval) { hal_bright_set(TFT_BL, brightval); }
 
 extern SPIClass *NRFSPI; // defined in src/modules/NRF24/nrf_common.cpp
 
-// DIAGNOSTIC BUILD ONLY. Prints, once a second from boot, whether the NRF24
-// answers and what it reads back, the pins the driver is actually using, and
-// which SPI instance it landed on. Remove this function and the include above
-// to go back to the normal build; nothing else depends on it.
+// DIAGNOSTIC BUILD ONLY. Prints, from boot and then once a second, whether the
+// NRF24 answers and what it reads back, the pins the driver is actually using,
+// and which SPI instance it landed on. Reads the registers with plain SPI
+// transactions so it does not depend on RF24's protected register API. Remove
+// this block and the two lines above it to go back to the normal build.
+static uint8_t nrfDiagReg(uint8_t reg) {
+    SPIClass *spi = (NRFSPI != nullptr) ? NRFSPI : &SPI;
+    const int cs = bruceConfigPins.NRF24_bus.cs;
+    spi->beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE0));
+    digitalWrite(cs, LOW);
+    delayMicroseconds(5);
+    spi->transfer(reg & 0x1F); // R_REGISTER | reg
+    uint8_t v = spi->transfer(0xFF);
+    digitalWrite(cs, HIGH);
+    spi->endTransaction();
+    return v;
+}
+
 static void nrfDiagProbe() {
-    bool began = nrf_start(NRF_MODE_SPI);
-    uint8_t cfg = 0xFF, st = 0xFF, aw = 0xFF;
-    bool chip = false;
-    if (began) {
-        uint8_t buf[1] = {0xFF};
-        NRFradio.read_register(0x00, buf, 1); // CONFIG, reset value 0x08
-        cfg = buf[0];
-        buf[0] = 0xFF;
-        NRFradio.read_register(0x07, buf, 1); // STATUS
-        st = buf[0];
-        buf[0] = 0xFF;
-        NRFradio.read_register(0x03, buf, 1); // SETUP_AW, reset value 0x03
-        aw = buf[0];
-        chip = NRFradio.isChipConnected();
+    static bool began = false;
+    static bool started = false;
+    if (!started) {
+        started = true;
+        began = nrf_start(NRF_MODE_SPI); // once, so the bus and pins are the driver's own
+        delay(10);
     }
+    const uint8_t cfg = nrfDiagReg(0x00);  // CONFIG, reset 0x08
+    const uint8_t st = nrfDiagReg(0x07);   // STATUS
+    const uint8_t aw = nrfDiagReg(0x03);   // SETUP_AW, reset 0x03
+    const uint8_t ch = nrfDiagReg(0x05);   // RF_CH, reset 0x02
+    const uint8_t fifo = nrfDiagReg(0x17); // FIFO_STATUS, reset 0x11
+    const bool chip = began ? NRFradio.isChipConnected() : false;
     const char *bus = (NRFSPI == nullptr) ? "none"
                       : (NRFSPI == &AUX_SPI) ? "AUX_SPI"
                       : (NRFSPI == &sdcardSPI) ? "sdcardSPI"
                                                : "other";
     Serial.printf(
-        "NRF24 sck=%d miso=%d mosi=%d csn=%d ce=%d | bus=%s | begin=%d chip=%d CONFIG=0x%02X STATUS=0x%02X AW=0x%02X\n",
+        "NRF24 spi: sck=%d miso=%d mosi=%d csn=%d ce=%d bus=%s begin=%d chip=%d\n",
         (int)bruceConfigPins.NRF24_bus.sck,
         (int)bruceConfigPins.NRF24_bus.miso,
         (int)bruceConfigPins.NRF24_bus.mosi,
@@ -139,10 +152,10 @@ static void nrfDiagProbe() {
         (int)bruceConfigPins.NRF24_bus.io0,
         bus,
         (int)began,
-        (int)chip,
-        cfg,
-        st,
-        aw
+        (int)chip
+    );
+    Serial.printf(
+        "NRF24 regs: CONFIG=0x%02X STATUS=0x%02X SETUP_AW=0x%02X RF_CH=0x%02X FIFO=0x%02X\n", cfg, st, aw, ch, fifo
     );
 }
 
