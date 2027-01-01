@@ -115,9 +115,15 @@ static void nrfDiagProbe() {
     uint8_t cfg = 0xFF, st = 0xFF, aw = 0xFF;
     bool chip = false;
     if (began) {
-        cfg = NRFradio.read_register(0x00); // CONFIG, reset value 0x08
-        st = NRFradio.read_register(0x07);  // STATUS
-        aw = NRFradio.read_register(0x03);  // SETUP_AW, reset value 0x03
+        uint8_t buf[1] = {0xFF};
+        NRFradio.read_register(0x00, buf, 1); // CONFIG, reset value 0x08
+        cfg = buf[0];
+        buf[0] = 0xFF;
+        NRFradio.read_register(0x07, buf, 1); // STATUS
+        st = buf[0];
+        buf[0] = 0xFF;
+        NRFradio.read_register(0x03, buf, 1); // SETUP_AW, reset value 0x03
+        aw = buf[0];
         chip = NRFradio.isChipConnected();
     }
     const char *bus = (NRFSPI == nullptr) ? "none"
